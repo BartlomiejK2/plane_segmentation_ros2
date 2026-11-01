@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <random>
 
 #include "rclcpp/rclcpp.hpp"
 
@@ -43,6 +44,28 @@ void createNoise(size_t row, size_t col) {
                noiseGauss * gauss01;
 }
 
+// Replace outlierPercentage of the measured cells by random heights from the height range of the map
+void addOutliers(grid_map::GridMap::Matrix& elevation) {
+  if (outlierPercentage <= 0.0) {
+    return;
+  }
+  const float minHeight = elevation.minCoeffOfFinites();
+  const float maxHeight = elevation.maxCoeffOfFinites();
+  if (!std::isfinite(minHeight) || !std::isfinite(maxHeight)) {
+    return;  // No measured cells
+  }
+
+  // New outliers in every message, like for a real sensor
+  static std::mt19937 generator(std::random_device{}());
+  std::bernoulli_distribution isOutlier(outlierPercentage / 100.0);
+  std::uniform_real_distribution<float> outlierHeight(minHeight, maxHeight);
+  for (int i = 0; i < elevation.size(); ++i) {
+    if (std::isfinite(elevation(i)) && isOutlier(generator)) {
+      elevation(i) = outlierHeight(generator);
+    }
+  }
+}
+
 void callback(const grid_map_msgs::msg::GridMap::ConstSharedPtr& message) {
   grid_map::GridMap messageMap;
   grid_map::GridMapRosConverter::fromMessage(*message, messageMap);
@@ -65,6 +88,7 @@ void callback(const grid_map_msgs::msg::GridMap::ConstSharedPtr& message) {
   }
 
   elevation += noiseLayer;
+  addOutliers(elevation);
 
   grid_map_msgs::msg::GridMap messageMapOut =
       *(grid_map::GridMapRosConverter::toMessage(messageMap));
@@ -111,6 +135,13 @@ int main(int argc, char** argv) {
         node->get_logger(),
         "[ConvexPlaneExtractionROS:NoiseNode] Could not read parameter "
         "`outlier_percentage`.");
+    return 1;
+  }
+  if (outlierPercentage < 0.0 || outlierPercentage > 100.0) {
+    RCLCPP_ERROR(
+        node->get_logger(),
+        "[ConvexPlaneExtractionROS:NoiseNode] Parameter `outlier_percentage` "
+        "has to be in [0, 100].");
     return 1;
   }
   if (!node->get_parameter("elevation_topic_in", elevationMapTopicIn)) {

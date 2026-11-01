@@ -23,6 +23,7 @@ convex_plane_decomposition_ros_node:
       normal_threshold: 25.0  # [deg] Set maximum normal deviation between cluster surface_normal and point normal.
     contour_extraction:
       marginSize: 1    # Size of the kernel creating the boundary offset. In number of (sub) pixels.
+      boundarySimplificationEpsilon: 0.0  # Max deviation of simplified region boundary in (sub) pixels, 0 disables. Keep below 1.
     postprocessing:
       extracted_planes_height_offset: 0.0   # Added offset in Z direction for the full map to compensate for the location of the foot frame w.r.t. the contact point
       nonplanar_height_offset: 0.02         # Added offset in Z direction for non-planar cells of the map. (Additional to extracted_planes_height_offset)

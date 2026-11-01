@@ -38,6 +38,8 @@ contour_extraction::ContourExtractionParameters loadContourExtractionParameters(
     const std::string& prefix) {
   contour_extraction::ContourExtractionParameters contourParams;
   loadParameter(node, prefix, "marginSize", contourParams.marginSize);
+  loadParameter(node, prefix, "boundarySimplificationEpsilon",
+                contourParams.boundarySimplificationEpsilon);
   return contourParams;
 }
 
