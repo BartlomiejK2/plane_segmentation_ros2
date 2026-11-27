@@ -4,6 +4,9 @@
 
 #pragma once
 
+#include <string>
+#include <vector>
+
 #include <geometry_msgs/msg/pose.hpp>
 
 #include <convex_plane_decomposition_msgs/msg/bounding_box2d.hpp>
@@ -32,6 +35,11 @@ PlanarTerrain fromMessage(
     const convex_plane_decomposition_msgs::msg::PlanarTerrain& msg);
 convex_plane_decomposition_msgs::msg::PlanarTerrain toMessage(
     const PlanarTerrain& planarTerrain);
+
+/// Grid map of the message has only the given layers (all layers if empty),
+/// layers have to exist in the grid map
+convex_plane_decomposition_msgs::msg::PlanarTerrain toMessage(
+    const PlanarTerrain& planarTerrain, const std::vector<std::string>& layers);
 
 Eigen::Isometry3d fromMessage(const geometry_msgs::msg::Pose& msg);
 geometry_msgs::msg::Pose toMessage(const Eigen::Isometry3d& transform);

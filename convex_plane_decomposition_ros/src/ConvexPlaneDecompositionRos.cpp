@@ -118,6 +118,16 @@ GridMap getTransformedMap(GridMap&& gridMapSource,
 
 namespace convex_plane_decomposition {
 
+namespace {
+/// Messages are converted and published only when somebody listens
+template <typename PublisherT>
+bool hasSubscribers(const PublisherT& publisher) {
+  return publisher->get_subscription_count() +
+             publisher->get_intra_process_subscription_count() >
+         0;
+}
+}  // namespace
+
 ConvexPlaneExtractionROS::ConvexPlaneExtractionROS(rclcpp::Node::SharedPtr node)
     : node_(std::move(node)),
       tfBuffer_(node_->get_clock()),
@@ -141,6 +151,14 @@ ConvexPlaneExtractionROS::ConvexPlaneExtractionROS(rclcpp::Node::SharedPtr node)
     regionPublisher_ = node_->create_publisher<
         convex_plane_decomposition_msgs::msg::PlanarTerrain>("planar_terrain",
                                                              1);
+
+    // With limited frequency only the newest map is processed, older ones are skipped
+    if (frequency_ > 0.0) {
+      processingTimer_ = rclcpp::create_timer(
+          node_, node_->get_clock(),
+          rclcpp::Duration::from_seconds(1.0 / frequency_),
+          std::bind(&ConvexPlaneExtractionROS::processLatestMap, this));
+    }
   }
 }
 
@@ -215,6 +233,12 @@ bool ConvexPlaneExtractionROS::loadParameters() {
     return false;
   }
 
+  // Optional parameters, default: every map is processed, all layers are published
+  frequency_ = 0.0;
+  node_->get_parameter("frequency", frequency_);
+  planarTerrainLayers_.clear();
+  node_->get_parameter("planar_terrain_layers", planarTerrainLayers_);
+
   PlaneDecompositionPipeline::Config config;
   config.preprocessingParameters =
       loadPreprocessingParameters(node_.get(), "preprocessing.");
@@ -235,6 +259,23 @@ bool ConvexPlaneExtractionROS::loadParameters() {
 }
 
 void ConvexPlaneExtractionROS::callback(
+    const grid_map_msgs::msg::GridMap::ConstSharedPtr message) {
+  latestMap_ = message;
+  if (!processingTimer_) {
+    processLatestMap();
+  }
+}
+
+void ConvexPlaneExtractionROS::processLatestMap() {
+  if (!latestMap_) {
+    return;
+  }
+  const auto message = std::move(latestMap_);
+  latestMap_.reset();
+  processMap(*message);
+}
+
+void ConvexPlaneExtractionROS::processMap(
     const grid_map_msgs::msg::GridMap& message) {
   callbackTimer_.startTimer();
 
@@ -295,37 +336,58 @@ void ConvexPlaneExtractionROS::callback(
     callbackTimer_.endTimer();
     return;
   }
-  const grid_map::Matrix elevationRaw = elevationMap.get(elevationLayer_);
+  // Raw elevation is only needed for the filtered map visualization
+  const bool publishFilteredMap = hasSubscribers(filteredmapPublisher_);
+  grid_map::Matrix elevationRaw;
+  if (publishFilteredMap) {
+    elevationRaw = elevationMap.get(elevationLayer_);
+  }
 
   // Run pipeline.
   planeDecompositionPipeline_->update(std::move(elevationMap), elevationLayer_);
   auto& planarTerrain = planeDecompositionPipeline_->getPlanarTerrain();
 
-  // Publish terrain
-  if (publishToController_) {
-    regionPublisher_->publish(toMessage(planarTerrain));
+  // Publish terrain, only with the requested layers that exist
+  if (publishToController_ && hasSubscribers(regionPublisher_)) {
+    std::vector<std::string> layers;
+    for (const auto& layer : planarTerrainLayers_) {
+      if (planarTerrain.gridMap.exists(layer)) {
+        layers.push_back(layer);
+      } else {
+        RCLCPP_WARN_ONCE(node_->get_logger(),
+                         "[ConvexPlaneExtractionROS] Layer %s of "
+                         "`planar_terrain_layers` does not exist",
+                         layer.c_str());
+      }
+    }
+    regionPublisher_->publish(toMessage(planarTerrain, layers));
   }
 
   // --- Visualize in Rviz --- Not published to the controller
-  // Add raw map
-  planarTerrain.gridMap.add("elevation_raw", elevationRaw);
+  if (publishFilteredMap) {
+    // Add raw map
+    planarTerrain.gridMap.add("elevation_raw", elevationRaw);
 
-  // Add segmentation
-  planarTerrain.gridMap.add("segmentation");
-  planeDecompositionPipeline_->getSegmentation(
-      planarTerrain.gridMap.get("segmentation"));
+    // Add segmentation
+    planarTerrain.gridMap.add("segmentation");
+    planeDecompositionPipeline_->getSegmentation(
+        planarTerrain.gridMap.get("segmentation"));
 
-  grid_map_msgs::msg::GridMap outputMessage =
-      *(grid_map::GridMapRosConverter::toMessage(planarTerrain.gridMap));
-  filteredmapPublisher_->publish(outputMessage);
+    filteredmapPublisher_->publish(
+        *(grid_map::GridMapRosConverter::toMessage(planarTerrain.gridMap)));
+  }
 
   const double lineWidth = 0.005;  // [m] RViz marker size
-  boundaryPublisher_->publish(convertBoundariesToRosMarkers(
-      planarTerrain.planarRegions, planarTerrain.gridMap.getFrameId(),
-      planarTerrain.gridMap.getTimestamp(), lineWidth));
-  insetPublisher_->publish(convertInsetsToRosMarkers(
-      planarTerrain.planarRegions, planarTerrain.gridMap.getFrameId(),
-      planarTerrain.gridMap.getTimestamp(), lineWidth));
+  if (hasSubscribers(boundaryPublisher_)) {
+    boundaryPublisher_->publish(convertBoundariesToRosMarkers(
+        planarTerrain.planarRegions, planarTerrain.gridMap.getFrameId(),
+        planarTerrain.gridMap.getTimestamp(), lineWidth));
+  }
+  if (hasSubscribers(insetPublisher_)) {
+    insetPublisher_->publish(convertInsetsToRosMarkers(
+        planarTerrain.planarRegions, planarTerrain.gridMap.getFrameId(),
+        planarTerrain.gridMap.getTimestamp(), lineWidth));
+  }
 
   callbackTimer_.endTimer();
 }

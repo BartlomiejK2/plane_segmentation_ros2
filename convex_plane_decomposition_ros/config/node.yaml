@@ -7,4 +7,8 @@ convex_plane_decomposition_ros_node:
       width: 3.0
       length: 3.0
     publish_to_controller: true
+    # Maximum processing frequency [Hz], only the newest map is processed (not positive: every map)
     frequency: 20.0
+    # Layers of the grid map in planar_terrain (empty: all). Terrain model of legged_locomotion_control
+    # uses only elevation and smooth_planar, other layers make the message ~3 times bigger
+    planar_terrain_layers: ['elevation', 'smooth_planar']

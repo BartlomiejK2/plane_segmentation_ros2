@@ -10,21 +10,11 @@ int main(int argc, char** argv) {
           .allow_undeclared_parameters(true)
           .automatically_declare_parameters_from_overrides(true));
 
-  double frequency;
-  if (!node->get_parameter("frequency", frequency)) {
-    RCLCPP_ERROR(
-        node->get_logger(),
-        "[ConvexPlaneDecompositionNode] Could not read parameter `frequency`.");
-    return 1;
-  }
-
+  // Processing frequency (parameter `frequency`) is limited inside, spin() returns only at shutdown
   convex_plane_decomposition::ConvexPlaneExtractionROS
       convex_plane_decomposition_ros(node);
 
-  rclcpp::Rate rate(frequency);
-  while (rclcpp::ok()) {
-    rclcpp::spin(node);
-    rate.sleep();
-  }
+  rclcpp::spin(node);
+  rclcpp::shutdown();
   return 0;
 }

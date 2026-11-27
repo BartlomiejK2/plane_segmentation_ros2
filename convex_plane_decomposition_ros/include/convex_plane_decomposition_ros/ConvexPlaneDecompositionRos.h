@@ -2,6 +2,7 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 #include <tf2_ros/buffer.h>
 #include <tf2_ros/transform_listener.h>
@@ -31,10 +32,17 @@ class ConvexPlaneExtractionROS {
   bool loadParameters();
 
   /**
-   * Callback method for the incoming grid map message.
+   * Callback method for the incoming grid map message. The message is processed at once,
+   * or by the processing timer when the processing frequency is limited.
    * @param message the incoming message.
    */
-  void callback(const grid_map_msgs::msg::GridMap& message);
+  void callback(const grid_map_msgs::msg::GridMap::ConstSharedPtr message);
+
+  /** Processes the newest received map (if it was not processed yet) */
+  void processLatestMap();
+
+  /** Runs the plane decomposition and publishes the results */
+  void processMap(const grid_map_msgs::msg::GridMap& message);
 
   /**
    * Looks up transform from sourceFrame to the target frame.
@@ -52,6 +60,16 @@ class ConvexPlaneExtractionROS {
   double subMapWidth_;
   double subMapLength_;
   bool publishToController_;
+
+  // Maximum processing frequency [Hz], not positive: every received map is processed
+  double frequency_ = 0.0;
+
+  // Layers of the grid map in the planar terrain message, empty: all layers
+  std::vector<std::string> planarTerrainLayers_;
+
+  // Newest map not processed yet (only with limited processing frequency)
+  grid_map_msgs::msg::GridMap::ConstSharedPtr latestMap_;
+  rclcpp::TimerBase::SharedPtr processingTimer_;
 
   // ROS communication
   rclcpp::Subscription<grid_map_msgs::msg::GridMap>::SharedPtr

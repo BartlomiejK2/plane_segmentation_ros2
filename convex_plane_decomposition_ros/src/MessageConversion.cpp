@@ -63,13 +63,21 @@ PlanarTerrain fromMessage(
 
 convex_plane_decomposition_msgs::msg::PlanarTerrain toMessage(
     const PlanarTerrain& planarTerrain) {
+  return toMessage(planarTerrain, {});
+}
+
+convex_plane_decomposition_msgs::msg::PlanarTerrain toMessage(
+    const PlanarTerrain& planarTerrain, const std::vector<std::string>& layers) {
   convex_plane_decomposition_msgs::msg::PlanarTerrain msg;
   msg.planar_regions.reserve(planarTerrain.planarRegions.size());
   for (const auto& planarRegion : planarTerrain.planarRegions) {
     msg.planar_regions.emplace_back(toMessage(planarRegion));
   }
   msg.gridmap =
-      *(grid_map::GridMapRosConverter::toMessage(planarTerrain.gridMap));
+      layers.empty()
+          ? *(grid_map::GridMapRosConverter::toMessage(planarTerrain.gridMap))
+          : *(grid_map::GridMapRosConverter::toMessage(planarTerrain.gridMap,
+                                                       layers));
   return msg;
 }
 
